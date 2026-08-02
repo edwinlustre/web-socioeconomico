@@ -1,31 +1,43 @@
-# Ignorar la carpeta de entorno virtual
+# Entorno virtual
 venv/
 
-# Ignorar archivos de Python compilados
+# Python compilado
 __pycache__/
 *.pyc
 *.pyo
 
-# Ignorar archivos de configuración de editores comunes
+# Configuración del editor
 .vscode/
 .idea/
 
-# Ignorar archivos de sistema
+# Archivos del sistema
 .DS_Store
 Thumbs.db
 
-# Ignorar archivos de logs
+# Logs
 *.log
 
-# Ignorar archivos de entorno
+# Variables de entorno y secretos locales
 .env
 .env.*
+*.env
+*.pem
+*.key
+*.crt
+*.p12
 
-#Ingorar el contenido de la carpeta uploads
-uploads/*
+# Carpeta de uploads y contenido privado generado por usuarios
+uploads/
 !uploads/.gitkeep
 
-# Ignorar archivos de base de datos SQLite
+# Bases de datos y respaldos locales
 *.sqlite3
-*.db
 *.sqlite
+*.db
+*.db-journal
+*.bak
+*.backup
+*.sql
+
+# Archivos de base de datos específicos
+database*.db

@@ -1,7 +1,9 @@
-# user_profile.py
+# user_profile.py - ACTUALIZADO CON GESTIÓN COMPLETA
 import streamlit as st
 import pandas as pd
-from database import add_student, get_all_students_with_status, connect_db
+from database import (add_student, get_all_students_with_status, connect_db,
+                     update_student_password, add_admin, delete_admin, 
+                     get_all_admins, update_admin_password)
 
 def delete_student(matricula):
     """Elimina un estudiante y todos sus datos asociados."""
@@ -9,15 +11,9 @@ def delete_student(matricula):
     cursor = conn.cursor()
     
     try:
-        # Eliminar archivos asociados
-        cursor.execute("DELETE FROM uploaded_files WHERE matricula = ?", (matricula,))
-        
-        # Eliminar estudio socioeconómico
-        cursor.execute("DELETE FROM socioeconomic_studies WHERE matricula = ?", (matricula,))
-        
-        # Eliminar estudiante
-        cursor.execute("DELETE FROM students WHERE matricula = ?", (matricula,))
-        
+        cursor.execute("DELETE FROM uploaded_files WHERE matricula = %s", (matricula,))
+        cursor.execute("DELETE FROM socioeconomic_studies WHERE matricula = %s", (matricula,))
+        cursor.execute("DELETE FROM students WHERE matricula = %s", (matricula,))
         conn.commit()
         return True
     except Exception as e:
@@ -26,20 +22,64 @@ def delete_student(matricula):
     finally:
         conn.close()
 
+# Reemplaza la función show_student_profile() en user_profile.py con esta versión completa
+
 def show_student_profile():
     st.title("👤 Mi Perfil")
-    st.subheader("Cambiar Contraseña")
-
+    
+    # Mostrar información del estudiante
+    matricula = st.session_state.get('user')
+    
+    if matricula:
+        st.info(f"**Matrícula:** {matricula}")
+    
+    st.markdown("---")
+    st.subheader("🔑 Cambiar Contraseña")
+    
     with st.form("password_change_form"):
         current_password = st.text_input("Contraseña Actual", type="password")
         new_password = st.text_input("Nueva Contraseña", type="password")
         confirm_password = st.text_input("Confirmar Nueva Contraseña", type="password")
         
-        submitted = st.form_submit_button("Actualizar Contraseña")
-
+        submitted = st.form_submit_button("Actualizar Contraseña", type="primary")
+        
         if submitted:
-            # Aquí va la lógica para verificar la contraseña actual y actualizarla
-            st.success("Contraseña actualizada con éxito.")
+            # Validaciones
+            if not current_password or not new_password or not confirm_password:
+                st.error("⚠️ Por favor, llena todos los campos.")
+            elif len(new_password) < 4:
+                st.error("⚠️ La nueva contraseña debe tener al menos 4 caracteres.")
+            elif new_password != confirm_password:
+                st.error("⚠️ Las contraseñas nuevas no coinciden.")
+            elif current_password == new_password:
+                st.warning("⚠️ La nueva contraseña debe ser diferente a la actual.")
+            else:
+                # Intentar cambiar la contraseña
+                from database import change_student_password
+                
+                success, message = change_student_password(
+                    matricula, 
+                    current_password, 
+                    new_password
+                )
+                
+                if success:
+                    st.success(f"✅ {message}")
+                    st.balloons()
+                    st.info("💡 Tu contraseña ha sido actualizada. Úsala en tu próximo inicio de sesión.")
+                else:
+                    st.error(f"❌ {message}")
+    
+    st.markdown("---")
+    
+    # Información adicional
+    with st.expander("ℹ️ Información de Seguridad"):
+        st.write("### 🔐 Consejos de Seguridad")
+        st.write("• Usa una contraseña segura con al menos 4 caracteres")
+        st.write("• No compartas tu contraseña con nadie")
+        st.write("• Cambia tu contraseña periódicamente")
+        st.write("• Si olvidaste tu contraseña, contacta a Servicios Escolares a que te ayuden a restablecerla")
+        st.write("• No uses la misma contraseña que usas en otros sitios")
 
 def show_manage_students():
     st.title("👥 Gestionar Estudiantes")
@@ -51,7 +91,7 @@ def show_manage_students():
         col1, col2 = st.columns(2)
         new_matricula = col1.text_input("Matrícula del Estudiante (10 dígitos)", max_chars=10)
         new_full_name = col2.text_input("Nombre Completo del Estudiante")
-        new_password = st.text_input("Contraseña Temporal", type="password", help="El estudiante podrá cambiarla después")
+        new_password = st.text_input("Contraseña Temporal", type="password")
         
         add_submitted = st.form_submit_button("➕ Añadir Estudiante", type="primary")
 
@@ -63,13 +103,12 @@ def show_manage_students():
             elif len(new_password) < 4:
                 st.warning("⚠️ La contraseña debe tener al menos 4 caracteres.")
             else:
-                # Llama a la función de la base de datos
                 success = add_student(new_matricula, new_full_name, new_password)
                 
                 if success:
                     st.success(f"✅ Estudiante '{new_full_name}' añadido con éxito.")
                     st.info(f"📋 Credenciales: {new_matricula} / {new_password}")
-                    st.rerun()  # Refrescar para mostrar en la lista
+                    st.rerun()
                 else:
                     st.error(f"🚨 Error: La matrícula '{new_matricula}' ya existe en la base de datos.")
     
@@ -78,11 +117,9 @@ def show_manage_students():
     # SECCIÓN 2: LISTA DE ESTUDIANTES REGISTRADOS
     st.subheader("📋 Lista de Estudiantes Registrados")
     
-    # Obtener todos los estudiantes
     students = get_all_students_with_status()
     
     if students:
-        # Controles de filtro y búsqueda
         col1, col2, col3 = st.columns(3)
         
         with col1:
@@ -97,7 +134,6 @@ def show_manage_students():
         with col3:
             sort_by = st.selectbox("Ordenar por:", ["Nombre", "Matrícula", "Estado"])
         
-        # Aplicar filtros
         filtered_students = students
         
         if filter_status != "Todos":
@@ -105,31 +141,26 @@ def show_manage_students():
         
         if search_term:
             filtered_students = [s for s in filtered_students if 
-                               search_term.lower() in s[1].lower() or  # nombre
-                               search_term.lower() in s[0].lower()]    # matrícula
+                               search_term.lower() in s[1].lower() or 
+                               search_term.lower() in s[0].lower()]
         
-        # Ordenar
         if sort_by == "Matrícula":
             filtered_students.sort(key=lambda x: x[0])
         elif sort_by == "Estado":
             filtered_students.sort(key=lambda x: x[2])
-        else:  # Nombre
+        else:
             filtered_students.sort(key=lambda x: x[1])
         
-        # Mostrar estadísticas
         st.write(f"📊 Mostrando {len(filtered_students)} de {len(students)} estudiantes")
         
-        # Vista de tabla compacta
         if len(filtered_students) > 10:
             with st.expander("📊 Vista de tabla compacta", expanded=False):
                 df = pd.DataFrame(filtered_students, 
                                 columns=['Matrícula', 'Nombre', 'Estado', 'Última Actualización'])
                 st.dataframe(df, use_container_width=True)
         
-        # Lista detallada con acciones
         st.markdown("### Lista Detallada")
         
-        # Configurar colores por estado
         status_colors = {
             'No subido': {'color': '⚪', 'bg': None},
             'En revisión': {'color': '🟡', 'bg': 'warning'},
@@ -170,11 +201,44 @@ def show_manage_students():
                         st.write("📅 Sin actividad")
                 
                 with col5:
-                    # Botón de eliminar con confirmación
-                    if st.button("🗑️", key=f"delete_{matricula}", help="Eliminar estudiante"):
-                        st.session_state[f'confirm_delete_{matricula}'] = True
+                    # NUEVO: Botón de cambio de contraseña
+                    if st.button("🔑", key=f"change_pass_{matricula}", help="Cambiar contraseña"):
+                        st.session_state[f'change_password_{matricula}'] = True
                 
-                # Confirmación de eliminación
+                # NUEVA FUNCIONALIDAD: Cambio de contraseña
+                if st.session_state.get(f'change_password_{matricula}', False):
+                    st.markdown("---")
+                    st.write(f"### 🔑 Cambiar Contraseña: {name}")
+                    
+                    with st.form(f"change_pass_form_{matricula}"):
+                        new_password = st.text_input("Nueva contraseña:", type="password", key=f"new_pass_{matricula}")
+                        confirm_password = st.text_input("Confirmar contraseña:", type="password", key=f"conf_pass_{matricula}")
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            if st.form_submit_button("✅ Cambiar Contraseña", type="primary"):
+                                if not new_password or len(new_password) < 4:
+                                    st.error("⚠️ La contraseña debe tener al menos 4 caracteres")
+                                elif new_password != confirm_password:
+                                    st.error("⚠️ Las contraseñas no coinciden")
+                                else:
+                                    if update_student_password(matricula, new_password):
+                                        st.success(f"✅ Contraseña de {name} actualizada correctamente")
+                                        st.info(f"Nueva contraseña: {new_password}")
+                                        del st.session_state[f'change_password_{matricula}']
+                                        st.rerun()
+                                    else:
+                                        st.error("❌ Error al actualizar la contraseña")
+                        
+                        with col2:
+                            if st.form_submit_button("❌ Cancelar"):
+                                del st.session_state[f'change_password_{matricula}']
+                                st.rerun()
+                
+                # Botón de eliminar
+                if st.button("🗑️", key=f"delete_{matricula}", help="Eliminar estudiante"):
+                    st.session_state[f'confirm_delete_{matricula}'] = True
+                
                 if st.session_state.get(f'confirm_delete_{matricula}', False):
                     st.warning(f"⚠️ ¿Estás seguro de que deseas eliminar a **{name}**?")
                     st.caption("Esta acción eliminará al estudiante, su estudio socioeconómico y todos sus archivos.")
@@ -186,7 +250,6 @@ def show_manage_students():
                             success = delete_student(matricula)
                             if success:
                                 st.success(f"✅ Estudiante {name} eliminado correctamente")
-                                # Limpiar estado y refrescar
                                 if f'confirm_delete_{matricula}' in st.session_state:
                                     del st.session_state[f'confirm_delete_{matricula}']
                                 st.rerun()
@@ -197,39 +260,10 @@ def show_manage_students():
                         if st.button("❌ Cancelar", key=f"cancel_{matricula}"):
                             del st.session_state[f'confirm_delete_{matricula}']
                             st.rerun()
-                    
-                    with col3:
-                        pass  # Espacio vacío
                 
                 st.markdown("---")
-        
-        # Acciones masivas
-        if len(filtered_students) > 5:
-            st.markdown("### Acciones Masivas")
-            
-            with st.expander("⚙️ Operaciones avanzadas"):
-                st.warning("⚠️ Las siguientes operaciones afectarán a múltiples estudiantes")
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    if st.button("📊 Generar reporte de estudiantes seleccionados"):
-                        # Crear CSV con estudiantes filtrados
-                        df = pd.DataFrame(filtered_students, 
-                                        columns=['Matrícula', 'Nombre', 'Estado', 'Última Actualización'])
-                        csv = df.to_csv(index=False)
-                        st.download_button(
-                            "📥 Descargar CSV",
-                            csv,
-                            file_name="estudiantes_filtrados.csv",
-                            mime="text/csv"
-                        )
-                
-                with col2:
-                    st.write("🔧 Más funciones en desarrollo")
     
     else:
-        # No hay estudiantes registrados
         st.info("📭 No hay estudiantes registrados en el sistema")
         st.write("👆 Usa el formulario de arriba para añadir el primer estudiante")
     
@@ -244,6 +278,11 @@ def show_manage_students():
         st.write("• Proporciona una contraseña temporal que el estudiante puede cambiar")
         st.write("• El nombre completo se usará en reportes y comunicaciones")
         
+        st.write("**Cambiar contraseñas:**")
+        st.write("• El administrador puede resetear contraseñas sin conocer la actual")
+        st.write("• Útil cuando estudiantes olvidan su contraseña")
+        st.write("• La nueva contraseña se muestra temporalmente para que la comuniques")
+        
         st.write("**Estados de estudiantes:**")
         st.write("• ⚪ **No subido**: No ha enviado su estudio socioeconómico")
         st.write("• 🟡 **En revisión**: Estudio enviado, esperando aprobación")
@@ -254,20 +293,152 @@ def show_manage_students():
         st.write("• ⚠️ La eliminación es permanente e irreversible")
         st.write("• Se eliminará el estudiante, su estudio y todos sus archivos")
         st.write("• Usa esta función con precaución")
+
+def show_manage_admins():
+    """NUEVA FUNCIONALIDAD: Gestión de administradores."""
+    st.title("👨‍💼 Gestionar Administradores")
+    st.markdown("---")
+    
+    # SECCIÓN 1: AÑADIR NUEVO ADMINISTRADOR
+    st.subheader("➕ Añadir Nuevo Administrador")
+    with st.form("add_admin_form", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        new_username = col1.text_input("Nombre de usuario")
+        new_password = col2.text_input("Contraseña", type="password")
         
-        st.markdown("---")
-        st.write("**Estadísticas rápidas:**")
-        if students:
-            total = len(students)
-            by_status = {}
-            for student in students:
-                status = student[2]
-                by_status[status] = by_status.get(status, 0) + 1
-            
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Total", total)
-            col2.metric("No subido", by_status.get('No subido', 0))
-            col3.metric("En revisión", by_status.get('En revisión', 0))
-            col4.metric("Aceptados", by_status.get('Aceptado', 0))
-        else:
-            st.write("No hay estudiantes para mostrar estadísticas")
+        add_admin_submitted = st.form_submit_button("➕ Añadir Administrador", type="primary")
+        
+        if add_admin_submitted:
+            if not new_username or not new_password:
+                st.warning("⚠️ Por favor, llena todos los campos.")
+            elif len(new_username) < 3:
+                st.warning("⚠️ El nombre de usuario debe tener al menos 3 caracteres.")
+            elif len(new_password) < 4:
+                st.warning("⚠️ La contraseña debe tener al menos 4 caracteres.")
+            else:
+                success = add_admin(new_username, new_password)
+                
+                if success:
+                    st.success(f"✅ Administrador '{new_username}' añadido con éxito.")
+                    st.info(f"📋 Credenciales: {new_username} / {new_password}")
+                    st.rerun()
+                else:
+                    st.error(f"🚨 Error: El usuario '{new_username}' ya existe.")
+    
+    st.markdown("---")
+    
+    # SECCIÓN 2: LISTA DE ADMINISTRADORES
+    st.subheader("📋 Lista de Administradores")
+    
+    admins = get_all_admins()
+    
+    if admins:
+        st.write(f"👨‍💼 Total de administradores: {len(admins)}")
+        
+        for admin_username in admins:
+            with st.container():
+                col1, col2, col3, col4 = st.columns([0.5, 3, 1, 1])
+                
+                with col1:
+                    if admin_username == 'admin':
+                        st.write("👑")  # Super admin
+                    else:
+                        st.write("👨‍💼")
+                
+                with col2:
+                    st.write(f"**{admin_username}**")
+                    if admin_username == 'admin':
+                        st.caption("Administrador principal (no se puede eliminar)")
+                
+                with col3:
+                    # Botón de cambio de contraseña
+                    if st.button("🔑", key=f"change_admin_pass_{admin_username}", help="Cambiar contraseña"):
+                        st.session_state[f'change_admin_password_{admin_username}'] = True
+                
+                with col4:
+                    # Botón de eliminar (no disponible para 'admin')
+                    if admin_username != 'admin':
+                        if st.button("🗑️", key=f"delete_admin_{admin_username}", help="Eliminar administrador"):
+                            st.session_state[f'confirm_delete_admin_{admin_username}'] = True
+                    else:
+                        st.write("🔒")  # Protegido
+                
+                # Cambio de contraseña de administrador
+                if st.session_state.get(f'change_admin_password_{admin_username}', False):
+                    st.markdown("---")
+                    st.write(f"### 🔑 Cambiar Contraseña: {admin_username}")
+                    
+                    with st.form(f"change_admin_pass_form_{admin_username}"):
+                        new_admin_password = st.text_input("Nueva contraseña:", type="password", key=f"new_admin_pass_{admin_username}")
+                        confirm_admin_password = st.text_input("Confirmar contraseña:", type="password", key=f"conf_admin_pass_{admin_username}")
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            if st.form_submit_button("✅ Cambiar Contraseña", type="primary"):
+                                if not new_admin_password or len(new_admin_password) < 4:
+                                    st.error("⚠️ La contraseña debe tener al menos 4 caracteres")
+                                elif new_admin_password != confirm_admin_password:
+                                    st.error("⚠️ Las contraseñas no coinciden")
+                                else:
+                                    if update_admin_password(admin_username, new_admin_password):
+                                        st.success(f"✅ Contraseña de {admin_username} actualizada correctamente")
+                                        del st.session_state[f'change_admin_password_{admin_username}']
+                                        st.rerun()
+                                    else:
+                                        st.error("❌ Error al actualizar la contraseña")
+                        
+                        with col2:
+                            if st.form_submit_button("❌ Cancelar"):
+                                del st.session_state[f'change_admin_password_{admin_username}']
+                                st.rerun()
+                
+                # Confirmación de eliminación
+                if st.session_state.get(f'confirm_delete_admin_{admin_username}', False):
+                    st.warning(f"⚠️ ¿Estás seguro de que deseas eliminar al administrador **{admin_username}**?")
+                    
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        if st.button("✅ Sí, eliminar", key=f"confirm_delete_admin_yes_{admin_username}", type="primary"):
+                            success = delete_admin(admin_username)
+                            if success:
+                                st.success(f"✅ Administrador {admin_username} eliminado correctamente")
+                                if f'confirm_delete_admin_{admin_username}' in st.session_state:
+                                    del st.session_state[f'confirm_delete_admin_{admin_username}']
+                                st.rerun()
+                            else:
+                                st.error("❌ Error al eliminar el administrador")
+                    
+                    with col2:
+                        if st.button("❌ Cancelar", key=f"cancel_delete_admin_{admin_username}"):
+                            del st.session_state[f'confirm_delete_admin_{admin_username}']
+                            st.rerun()
+                
+                st.markdown("---")
+    
+    else:
+        st.info("📭 No hay administradores adicionales en el sistema")
+    
+    # SECCIÓN 3: INFORMACIÓN
+    st.markdown("---")
+    with st.expander("ℹ️ Información y Ayuda"):
+        st.write("### 📚 Guía de Gestión de Administradores")
+        
+        st.write("**Añadir administradores:**")
+        st.write("• El nombre de usuario debe ser único")
+        st.write("• Elige contraseñas seguras para proteger el sistema")
+        st.write("• Los administradores tienen acceso completo al sistema")
+        
+        st.write("**Cambiar contraseñas:**")
+        st.write("• Puedes resetear contraseñas de cualquier administrador")
+        st.write("• Útil cuando un administrador olvida su contraseña")
+        
+        st.write("**Eliminar administradores:**")
+        st.write("• El administrador 'admin' es el super admin y NO puede ser eliminado")
+        st.write("• Los demás administradores pueden ser eliminados fácilmente")
+        st.write("• ⚠️ La eliminación es permanente")
+        
+        st.write("**Seguridad:**")
+        st.write("• Mantén las contraseñas seguras y cámbialas periódicamente")
+        st.write("• Solo añade administradores de confianza")
+        st.write("• Elimina cuentas de administradores que ya no necesiten acceso")
